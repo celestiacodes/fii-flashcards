@@ -1,18 +1,17 @@
 "use client";
 
-import { useState, useEffect, useRef, useCallback } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import { Attendee } from "@/lib/types";
 import {
   getPicks,
   savePick,
-  getPickedNumbers,
   filterAttendees,
+  getPickedNumbers,
   CATEGORIES,
   triggerHaptic,
 } from "@/lib/utils";
 
-const SWIPE_THRESHOLD = 100;
 const MAX_VISIBLE_CARDS = 3;
 
 function CategoryBadge({ category }: { category: string }) {
@@ -40,161 +39,20 @@ function CategoryBadge({ category }: { category: string }) {
   );
 }
 
-function SwipeCard({
+function AttendeeCard({
   attendee,
-  isTop,
-  onSwipe,
+  onConnect,
+  onPass,
 }: {
   attendee: Attendee;
-  isTop: boolean;
-  onSwipe: (dir: "left" | "right") => void;
+  onConnect: () => void;
+  onPass: () => void;
 }) {
-  const cardRef = useRef<HTMLDivElement>(null);
-  const startXRef = useRef<number | null>(null);
-  const startYRef = useRef<number | null>(null);
-  const translateX = useRef(0);
-  const translateY = useRef(0);
-  const rotation = useRef(0);
-  const isDragging = useRef(false);
-  const animFrameRef = useRef<number | null>(null);
-
-  const [displayStyle, setDisplayStyle] = useState<React.CSSProperties>({
-    transform: "translateX(0) translateY(0) rotate(0deg)",
-    transition: "none",
-  });
-  const [glowClass, setGlowClass] = useState("");
-
-  // Reset when attendee changes
-  useEffect(() => {
-    translateX.current = 0;
-    translateY.current = 0;
-    rotation.current = 0;
-    setDisplayStyle({ transform: "translateX(0) translateY(0) rotate(0deg)", transition: "none" });
-    setGlowClass("");
-  }, [attendee.number]);
-
-  const updateTransform = useCallback(() => {
-    setDisplayStyle({
-      transform: `translateX(${translateX.current}px) translateY(${translateY.current}px) rotate(${rotation.current}deg)`,
-      transition: "none",
-    });
-  }, []);
-
-  const handlePointerDown = useCallback((e: React.PointerEvent) => {
-    if (!isTop) return;
-    isDragging.current = true;
-    startXRef.current = e.clientX;
-    startYRef.current = e.clientY;
-    if (animFrameRef.current) cancelAnimationFrame(animFrameRef.current);
-    setDisplayStyle(prev => ({ ...prev, transition: "none" }));
-    e.currentTarget.setPointerCapture(e.pointerId);
-  }, [isTop]);
-
-  const handlePointerMove = useCallback((e: React.PointerEvent) => {
-    if (!isDragging.current || !isTop) return;
-    const dx = e.clientX - (startXRef.current ?? 0);
-    const dy = e.clientY - (startYRef.current ?? 0);
-    translateX.current = dx;
-    translateY.current = dy * 0.3; // dampen vertical
-    rotation.current = dx * 0.08;
-
-    // Glow feedback
-    if (dx > SWIPE_THRESHOLD * 0.5) {
-      setGlowClass("card-glow-right");
-    } else if (dx < -SWIPE_THRESHOLD * 0.5) {
-      setGlowClass("card-glow-left");
-    } else {
-      setGlowClass("");
-    }
-
-    if (animFrameRef.current) cancelAnimationFrame(animFrameRef.current);
-    animFrameRef.current = requestAnimationFrame(updateTransform);
-  }, [isTop, updateTransform]);
-
-  const handlePointerUp = useCallback((e: React.PointerEvent) => {
-    if (!isDragging.current || !isTop) return;
-    isDragging.current = false;
-    e.currentTarget.releasePointerCapture(e.pointerId);
-    const dx = translateX.current;
-
-    if (Math.abs(dx) > SWIPE_THRESHOLD) {
-      // Commit swipe
-      const dir = dx > 0 ? "right" : "left";
-      triggerHaptic(dir === "right" ? [30, 50, 30] : 20);
-      // Animate card out
-      rotation.current = dx > 0 ? 25 : -25;
-      translateX.current = dx > 0 ? window.innerWidth * 1.5 : -window.innerWidth * 1.5;
-      setDisplayStyle({
-        transform: `translateX(${translateX.current}px) translateY(${translateY.current}px) rotate(${rotation.current}deg)`,
-        transition: "transform 0.3s ease-in",
-      });
-      setTimeout(() => onSwipe(dir), 280);
-    } else {
-      // Spring back
-      translateX.current = 0;
-      translateY.current = 0;
-      rotation.current = 0;
-      setGlowClass("");
-      setDisplayStyle({
-        transform: "translateX(0) translateY(0) rotate(0deg)",
-        transition: "transform 0.4s cubic-bezier(0.34, 1.56, 0.64, 1)",
-      });
-    }
-  }, [isTop, onSwipe]);
-
-  // Keyboard support
-  useEffect(() => {
-    if (!isTop) return;
-    function onKey(e: KeyboardEvent) {
-      if (e.key === "ArrowRight") {
-        triggerHaptic([30, 50, 30]);
-        setGlowClass("card-glow-right");
-        setTimeout(() => onSwipe("right"), 150);
-      } else if (e.key === "ArrowLeft") {
-        triggerHaptic(20);
-        setGlowClass("card-glow-left");
-        setTimeout(() => onSwipe("left"), 150);
-      }
-    }
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [isTop, onSwipe]);
-
   const enriched = attendee.enriched;
 
   return (
-    <div
-      ref={cardRef}
-      className={`
-        absolute inset-0 rounded-3xl bg-gray-900 border border-gray-700
-        flex flex-col overflow-hidden cursor-grab select-none
-        ${isTop ? "touch-pan-y" : "pointer-events-none"}
-        ${glowClass === "card-glow-right" ? "ring-2 ring-green-500/60 shadow-2xl shadow-green-500/20" : ""}
-        ${glowClass === "card-glow-left" ? "ring-2 ring-red-500/60 shadow-2xl shadow-red-500/20" : ""}
-      `}
-      style={{ ...displayStyle, willChange: "transform" }}
-      onPointerDown={handlePointerDown}
-      onPointerMove={handlePointerMove}
-      onPointerUp={handlePointerUp}
-      onPointerCancel={handlePointerUp}
-    >
-      {/* Swipe indicator overlay */}
-      {glowClass === "card-glow-right" && (
-        <div className="absolute inset-0 z-10 flex items-center justify-center pointer-events-none">
-          <span className="text-green-400 font-black text-5xl tracking-widest opacity-70 rotate-[-15deg] border-4 border-green-400 px-6 py-2 rounded-xl">
-            CONNECT
-          </span>
-        </div>
-      )}
-      {glowClass === "card-glow-left" && (
-        <div className="absolute inset-0 z-10 flex items-center justify-center pointer-events-none">
-          <span className="text-red-400 font-black text-5xl tracking-widest opacity-70 rotate-[-15deg] border-4 border-red-400 px-6 py-2 rounded-xl">
-            PASS
-          </span>
-        </div>
-      )}
-
-      {/* Card content */}
+    <div className="absolute inset-0 rounded-3xl bg-gray-900 border border-gray-700 flex flex-col overflow-hidden">
+      {/* Card content — scrollable */}
       <div className="flex-1 overflow-y-auto overscroll-contain">
         {/* Header */}
         <div className="p-6 pb-4">
@@ -216,31 +74,24 @@ function SwipeCard({
         {/* Enriched content */}
         {enriched ? (
           <div className="px-6 pb-6 space-y-4">
-            {/* Bio */}
             {enriched.biography && (
               <div>
                 <h3 className="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-1">About</h3>
                 <p className="text-sm text-gray-300 leading-relaxed">{enriched.biography}</p>
               </div>
             )}
-
-            {/* Company */}
             {enriched.company_description && (
               <div>
                 <h3 className="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-1">Company</h3>
                 <p className="text-sm text-gray-300 leading-relaxed">{enriched.company_description}</p>
               </div>
             )}
-
-            {/* Primer relevance */}
             {enriched.primer_relevance && (
               <div className="bg-indigo-950/50 border border-indigo-800/50 rounded-xl p-3">
                 <h3 className="text-xs font-semibold text-indigo-400 uppercase tracking-wider mb-1">🎯 Primer Relevance</h3>
                 <p className="text-sm text-indigo-200 leading-relaxed">{enriched.primer_relevance}</p>
               </div>
             )}
-
-            {/* Tags */}
             {enriched.additional_tags && enriched.additional_tags.length > 0 && (
               <div className="flex flex-wrap gap-1.5">
                 {enriched.additional_tags.map(tag => (
@@ -258,27 +109,25 @@ function SwipeCard({
         )}
       </div>
 
-      {/* Footer actions */}
-      <div className="shrink-0 p-4 border-t border-gray-800 flex gap-3 justify-between items-center bg-gray-900/90">
+      {/* Action row — stays fixed at card bottom */}
+      <div className="shrink-0 p-4 border-t border-gray-800 flex gap-3 items-center bg-gray-900/90">
         <a
           href={attendee.linkedin_url}
           target="_blank"
           rel="noopener noreferrer"
-          className="flex-1 py-3 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-sm font-semibold text-center transition-colors"
+          className="py-3 px-4 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-sm font-semibold text-center transition-colors"
         >
           LinkedIn ↗
         </a>
         <button
-          onPointerDown={e => e.stopPropagation()}
-          onClick={() => { triggerHaptic(20); onSwipe("left"); }}
-          className="px-6 py-3 rounded-xl bg-gray-800 hover:bg-red-900/60 text-gray-400 hover:text-red-400 text-sm font-semibold border border-gray-700 hover:border-red-700 transition-colors"
+          onClick={onPass}
+          className="flex-1 py-4 rounded-2xl bg-gray-800 hover:bg-red-900/60 text-gray-400 hover:text-red-400 text-sm font-semibold border border-gray-700 hover:border-red-700 transition-all active:scale-95"
         >
           ✕ Pass
         </button>
         <button
-          onPointerDown={e => e.stopPropagation()}
-          onClick={() => { triggerHaptic([30, 50, 30]); onSwipe("right"); }}
-          className="px-6 py-3 rounded-xl bg-green-900/60 hover:bg-green-800 text-green-300 text-sm font-semibold border border-green-700 transition-colors"
+          onClick={onConnect}
+          className="flex-1 py-4 rounded-2xl bg-green-900/60 hover:bg-green-800 text-green-300 text-sm font-semibold border border-green-700 transition-all active:scale-95"
         >
           ★ Pick
         </button>
@@ -295,6 +144,7 @@ export default function SwipePage() {
   const [category, setCategory] = useState("all");
   const [isLoading, setIsLoading] = useState(true);
   const [authChecked, setAuthChecked] = useState(false);
+  const [cardKey, setCardKey] = useState(0);
 
   // Auth check
   useEffect(() => {
@@ -322,14 +172,26 @@ export default function SwipePage() {
     const picked = getPickedNumbers();
     setFiltered(filterAttendees(attendees, category, picked));
     setCurrentIndex(0);
+    setCardKey(prev => prev + 1);
   }, [category, attendees]);
 
-  const handleSwipe = useCallback((dir: "left" | "right") => {
+  const handleAction = useCallback((dir: "left" | "right") => {
     if (currentIndex >= filtered.length) return;
     const current = filtered[currentIndex];
     savePick({ attendeeNumber: current.number, timestamp: Date.now(), direction: dir });
     setCurrentIndex(prev => prev + 1);
+    setCardKey(prev => prev + 1);
   }, [currentIndex, filtered]);
+
+  const handleConnect = useCallback(() => {
+    triggerHaptic([30, 50, 30]);
+    handleAction("right");
+  }, [handleAction]);
+
+  const handlePass = useCallback(() => {
+    triggerHaptic(20);
+    handleAction("left");
+  }, [handleAction]);
 
   const handleCategoryChange = (cat: string) => {
     setCategory(cat);
@@ -339,6 +201,7 @@ export default function SwipePage() {
   const remaining = filtered.length - currentIndex;
   const allReviewed = currentIndex >= filtered.length && filtered.length > 0;
   const totalAttendees = attendees.length;
+  const currentAttendee = filtered[currentIndex];
 
   if (!authChecked || isLoading) {
     return (
@@ -359,14 +222,12 @@ export default function SwipePage() {
           <h1 className="text-lg font-bold text-white">FII Flashcards</h1>
           <p className="text-xs text-gray-500">{totalReviewed} of {totalAttendees} reviewed</p>
         </div>
-        <div className="flex gap-2">
-          <button
-            onClick={() => router.push("/picks")}
-            className="px-3 py-1.5 rounded-xl bg-indigo-950 border border-indigo-800 text-indigo-300 text-xs font-semibold hover:bg-indigo-900 transition-colors"
-          >
-            ★ My Picks ({totalReviewed})
-          </button>
-        </div>
+        <button
+          onClick={() => router.push("/picks")}
+          className="px-3 py-1.5 rounded-xl bg-indigo-950 border border-indigo-800 text-indigo-300 text-xs font-semibold hover:bg-indigo-900 transition-colors"
+        >
+          ★ My Picks ({totalReviewed})
+        </button>
       </header>
 
       {/* Category filter */}
@@ -390,25 +251,25 @@ export default function SwipePage() {
         </div>
       </div>
 
-      {/* Card stack area */}
-      <div className="flex-1 relative px-4 pb-4">
+      {/* Card stack + action area */}
+      <div className="flex-1 relative flex flex-col px-4 pb-3">
         {/* Progress bar */}
-        <div className="mb-3">
+        <div className="mb-3 shrink-0">
           <div className="flex justify-between text-xs text-gray-500 mb-1">
             <span>{remaining} remaining</span>
-            <span>{Math.round(((totalAttendees - remaining) / totalAttendees) * 100)}% done</span>
+            <span>{totalAttendees > 0 ? Math.round(((totalReviewed) / totalAttendees) * 100) : 0}% done</span>
           </div>
           <div className="h-1 bg-gray-800 rounded-full overflow-hidden">
             <div
               className="h-full bg-indigo-600 rounded-full transition-all duration-300"
-              style={{ width: `${(totalReviewed / totalAttendees) * 100}%` }}
+              style={{ width: `${totalAttendees > 0 ? (totalReviewed / totalAttendees) * 100 : 0}%` }}
             />
           </div>
         </div>
 
         {allReviewed ? (
           /* All done state */
-          <div className="h-full flex flex-col items-center justify-center animate-fade-in">
+          <div className="flex-1 flex flex-col items-center justify-center animate-fade-in">
             <div className="text-6xl mb-4">🎉</div>
             <h2 className="text-xl font-bold text-white mb-2">All caught up!</h2>
             <p className="text-gray-400 text-sm text-center mb-6">
@@ -429,54 +290,67 @@ export default function SwipePage() {
             </button>
           </div>
         ) : (
-          /* Card stack */
-          <div className="relative h-full" style={{ minHeight: "480px" }}>
-            {/* Background cards (for depth effect) */}
-            {filtered.slice(currentIndex + 1, currentIndex + MAX_VISIBLE_CARDS).map((bgAttendee, i) => {
-              const depth = i + 1;
-              return (
-                <div
-                  key={bgAttendee.number}
-                  className="absolute inset-0 rounded-3xl bg-gray-800 border border-gray-700/50 overflow-hidden"
-                  style={{
-                    transform: `translateY(${depth * 6}px) scale(${1 - depth * 0.04})`,
-                    zIndex: MAX_VISIBLE_CARDS - depth,
-                  }}
-                >
-                  <div className="p-6 pt-10 opacity-40 select-none">
-                    <h2 className="text-lg font-bold text-white">{bgAttendee.name}</h2>
-                    <p className="text-gray-400 text-sm">{bgAttendee.title}</p>
-                    <p className="text-indigo-400 text-sm">{bgAttendee.company}</p>
+          <>
+            {/* Card stack area */}
+            <div className="relative flex-1 min-h-0" style={{ minHeight: "420px" }}>
+              {/* Background cards (depth effect) */}
+              {filtered.slice(currentIndex + 1, currentIndex + MAX_VISIBLE_CARDS).map((bgAttendee, i) => {
+                const depth = i + 1;
+                return (
+                  <div
+                    key={bgAttendee.number}
+                    className="absolute inset-0 rounded-3xl bg-gray-800 border border-gray-700/50 overflow-hidden"
+                    style={{
+                      transform: `translateY(${depth * 6}px) scale(${1 - depth * 0.04})`,
+                      zIndex: MAX_VISIBLE_CARDS - depth,
+                    }}
+                  >
+                    <div className="p-6 pt-10 opacity-40 select-none">
+                      <h2 className="text-lg font-bold text-white">{bgAttendee.name}</h2>
+                      <p className="text-gray-400 text-sm">{bgAttendee.title}</p>
+                      <p className="text-indigo-400 text-sm">{bgAttendee.company}</p>
+                    </div>
                   </div>
-                </div>
-              );
-            })}
+                );
+              })}
 
-            {/* Top swipeable card */}
-            {filtered.slice(currentIndex, currentIndex + MAX_VISIBLE_CARDS).map((attendee, i) => {
-              if (i > 0) return null; // Only render top card as interactive
-              return (
+              {/* Top interactive card */}
+              {currentAttendee && (
                 <div
-                  key={attendee.number}
+                  key={cardKey}
                   className="absolute inset-0 z-10 animate-card-enter"
-                  style={{ transform: "none" }}
                 >
-                  <SwipeCard
-                    attendee={attendee}
-                    isTop={true}
-                    onSwipe={handleSwipe}
+                  <AttendeeCard
+                    attendee={currentAttendee}
+                    onConnect={handleConnect}
+                    onPass={handlePass}
                   />
                 </div>
-              );
-            })}
-          </div>
-        )}
-      </div>
+              )}
+            </div>
 
-      {/* Bottom hint (desktop) */}
-      <div className="hidden md:flex shrink-0 justify-center gap-8 pb-4 text-xs text-gray-600">
-        <span>← Left arrow / Swipe left = Pass</span>
-        <span>→ Right arrow / Swipe right = Pick</span>
+            {/* Big action buttons — mobile optimized */}
+            <div className="shrink-0 pt-3 pb-1 flex gap-3">
+              {/* PASS button */}
+              <button
+                onClick={handlePass}
+                className="flex-1 flex items-center justify-center gap-2 py-5 rounded-2xl bg-gray-800 hover:bg-red-900/70 active:bg-red-900/90 text-gray-400 hover:text-red-300 font-bold text-base border-2 border-gray-700 hover:border-red-600 transition-all active:scale-95"
+              >
+                <span className="text-xl">✕</span>
+                <span>PASS</span>
+              </button>
+
+              {/* CONNECT button */}
+              <button
+                onClick={handleConnect}
+                className="flex-1 flex items-center justify-center gap-2 py-5 rounded-2xl bg-green-800/80 hover:bg-green-700/90 active:bg-green-700 text-green-200 font-bold text-base border-2 border-green-600/60 hover:border-green-500 transition-all active:scale-95"
+              >
+                <span className="text-xl">★</span>
+                <span>CONNECT</span>
+              </button>
+            </div>
+          </>
+        )}
       </div>
     </main>
   );
